@@ -1,0 +1,61 @@
+services:
+
+  # ── Backend (FastAPI) ────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      # Persist uploaded videos, records, and frames
+      - ./backend/data:/app/data
+      # Persist downloaded ML models (avoids re-download on container restart)
+      - hf_cache:/root/.cache/huggingface
+      - whisper_cache:/root/.cache/whisper
+    environment:
+      - MMRAG_OLLAMA_BASE_URL=http://ollama:11434
+      - MMRAG_OLLAMA_MODEL=mistral
+      # Uncomment to use a larger Whisper model for better accuracy
+      # - MMRAG_WHISPER_MODEL_SIZE=medium
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  # ── Frontend (React → nginx) ─────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # nginx proxies /api/ and /media/ to the backend — no need for absolute URL
+        - VITE_API_BASE_URL=/api
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # ── Ollama (local LLM) ────────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      # Persist pulled models between container restarts
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    # GPU support enabled for NVIDIA GPUs
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+
+volumes:
+  hf_cache:
+  whisper_cache:
+  ollama_data:
